@@ -1,0 +1,58 @@
+# .gitignore — Agentia
+
+# ── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+
+# ── Virtual Environments ─────────────────────────────────────────────────────
+.env
+.venv
+env/
+venv/
+ENV/
+
+# ── Secrets (CRITICAL) ───────────────────────────────────────────────────────
+.env
+*.key
+*.pem
+secrets/
+
+# ── IDE ──────────────────────────────────────────────────────────────────────
+.vscode/settings.json
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ── Docker ───────────────────────────────────────────────────────────────────
+docker-compose.override.yml
+
+# ── Data / Models (locaux) ───────────────────────────────────────────────────
+data/
+models/
+*.bin
+*.safetensors
+sentence_transformers_cache/
+huggingface/
+
+# ── Logs ─────────────────────────────────────────────────────────────────────
+*.log
+logs/
+
+# ── Tests ────────────────────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ── Uploads temporaires ──────────────────────────────────────────────────────
+/tmp/
+uploads/

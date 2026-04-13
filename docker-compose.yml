@@ -1,0 +1,247 @@
+version: "3.9"
+
+services:
+  # ════════════════════════════════════════════════════════
+  # Infrastructure
+  # ════════════════════════════════════════════════════════
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: agentia_qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6333/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: agentia_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: agentia_postgres
+    environment:
+      POSTGRES_USER: agentia
+      POSTGRES_PASSWORD: agentia_pass
+      POSTGRES_DB: agentia_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentia -d agentia_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ════════════════════════════════════════════════════════
+  # Microservices Agentia
+  # ════════════════════════════════════════════════════════
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    container_name: agentia_gateway
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      - AGENT_SERVICE_URL=http://agent:8001
+      - RAG_SERVICE_URL=http://rag:8002
+      - MEMORY_SERVICE_URL=http://memory:8003
+      - INGESTION_SERVICE_URL=http://ingestion:8004
+    depends_on:
+      agent:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  agent:
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+    container_name: agentia_agent
+    ports:
+      - "8001:8001"
+      - "9090:9090"
+    env_file: .env
+    environment:
+      - RAG_SERVICE_URL=http://rag:8002
+      - MEMORY_SERVICE_URL=http://memory:8003
+      - CRM_SERVICE_URL=http://crm:8010
+      - ANALYTICS_SERVICE_URL=http://analytics:8011
+      - EMAILING_SERVICE_URL=http://emailing:8012
+    depends_on:
+      rag:
+        condition: service_healthy
+      memory:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  rag:
+    build:
+      context: .
+      dockerfile: rag/Dockerfile
+    container_name: agentia_rag
+    ports:
+      - "8002:8002"
+    env_file: .env
+    environment:
+      - QDRANT_URL=http://qdrant:6333
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  memory:
+    build:
+      context: .
+      dockerfile: memory/Dockerfile
+    container_name: agentia_memory
+    ports:
+      - "8003:8003"
+    env_file: .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - POSTGRES_DSN=postgresql://agentia:agentia_pass@postgres:5432/agentia_db
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  ingestion:
+    build:
+      context: .
+      dockerfile: ingestion/Dockerfile
+    container_name: agentia_ingestion
+    ports:
+      - "8004:8004"
+    env_file: .env
+    environment:
+      - RAG_SERVICE_URL=http://rag:8002
+      - POSTGRES_DSN=postgresql://agentia:agentia_pass@postgres:5432/agentia_db
+    depends_on:
+      rag:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    volumes:
+      - ingestion_uploads:/tmp/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ════════════════════════════════════════════════════════
+  # Tool Microservices
+  # ════════════════════════════════════════════════════════
+  crm:
+    build:
+      context: .
+      dockerfile: tools_services/crm/Dockerfile
+    container_name: agentia_crm
+    ports:
+      - "8010:8010"
+    env_file: .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8010/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  analytics:
+    build:
+      context: .
+      dockerfile: tools_services/analytics/Dockerfile
+    container_name: agentia_analytics
+    ports:
+      - "8011:8011"
+    env_file: .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8011/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  emailing:
+    build:
+      context: .
+      dockerfile: tools_services/emailing/Dockerfile
+    container_name: agentia_emailing
+    ports:
+      - "8012:8012"
+    env_file: .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8012/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ════════════════════════════════════════════════════════
+  # Frontend
+  # ════════════════════════════════════════════════════════
+  frontend:
+    image: nginx:alpine
+    container_name: agentia_frontend
+    ports:
+      - "3000:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - gateway
+    restart: unless-stopped
+
+volumes:
+  qdrant_data:
+  redis_data:
+  postgres_data:
+  ingestion_uploads:
+
+networks:
+  default:
+    name: agentia_network
